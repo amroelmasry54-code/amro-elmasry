@@ -20,7 +20,11 @@ object AlarmScheduler {
 
     fun scheduleNextDays(context: Context) {
         val prefs = context.getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("alarms_enabled", false)) return
+        if (!prefs.getBoolean("alarms_enabled", false)) {
+            cancelAll(context)
+            return
+        }
+        cancelAll(context)
         val cityName = prefs.getString("city", "الجيزة") ?: "الجيزة"
         val coordinates = cities[cityName] ?: cities.getValue("الجيزة")
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
