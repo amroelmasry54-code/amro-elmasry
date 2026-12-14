@@ -1,40 +1,51 @@
 package com.amroelmasry.adhan
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.batoulapps.adhan.CalculationMethod
 import com.batoulapps.adhan.Coordinates
-import com.batoulapps.adhan.data.DateComponents
 import com.batoulapps.adhan.PrayerTimes
+import com.batoulapps.adhan.data.DateComponents
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
-import kotlin.math.PI
 
 private data class City(val name: String, val lat: Double, val lon: Double)
-private val cities = listOf(
-    City("الجيزة", 30.0131, 31.2089),
-    City("القاهرة", 30.0444, 31.2357)
-)
+private data class PrayerRow(val name: String, val time: Date)
+private data class AdhanSound(val title: String, val uri: String)
+private val cities = listOf(City("الجيزة", 30.0131, 31.2089), City("القاهرة", 30.0444, 31.2357))
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,135 +56,228 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdhanApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("adhan_settings", android.content.Context.MODE_PRIVATE) }
-    var city by remember {
-        mutableStateOf(cities.firstOrNull { it.name == prefs.getString("city", "الجيزة") } ?: cities[0])
-    }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("adhan_settings", Context.MODE_PRIVATE) }
+    var city by remember { mutableStateOf(cities.firstOrNull { it.name == prefs.getString("city", "الجيزة") } ?: cities[0]) }
     var alarmsEnabled by remember { mutableStateOf(prefs.getBoolean("alarms_enabled", false)) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted && alarmsEnabled) AlarmScheduler.scheduleNextDays(context)
+    var showSoundPicker by remember { mutableStateOf(false) }
+    var selectedSound by remember { mutableStateOf(prefs.getString("adhan_sound_uri", android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()) ?: android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var azimuth by remember { mutableFloatStateOf(0f) }
+    var sensorAvailable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        sensorAvailable = sensor != null
+        val listener = object : SensorEventListener {
+            private val matrix = FloatArray(9)
+            private val orientation = FloatArray(3)
+            override fun onSensorChanged(event: SensorEvent) {
+                if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+                    SensorManager.getRotationMatrixFromVector(matrix, event.values)
+                    SensorManager.getOrientation(matrix, orientation)
+                    azimuth = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { manager.unregisterListener(listener) }
     }
 
-    val prayerRows = remember(city) {
-        val params = CalculationMethod.EGYPTIAN.parameters
-        val times = PrayerTimes(
-            Coordinates(city.lat, city.lon),
-            DateComponents.from(Date()),
-            params
-        )
-        val formatter = SimpleDateFormat("hh:mm a", Locale("ar", "EG"))
-        listOf(
-            "الفجر" to times.fajr,
-            "الشروق" to times.sunrise,
-            "الظهر" to times.dhuhr,
-            "العصر" to times.asr,
-            "المغرب" to times.maghrib,
-            "العشاء" to times.isha
-        ).map { it.first to formatter.format(it.second) }
+    val dateKey = remember(now) { SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now)) }
+    val prayerRows = remember(city, dateKey) {
+        val cal = java.util.Calendar.getInstance().apply { time = Date(now) }
+        val times = PrayerTimes(Coordinates(city.lat, city.lon),
+            DateComponents(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH)),
+            CalculationMethod.EGYPTIAN.parameters)
+        listOf(PrayerRow("الفجر", times.fajr), PrayerRow("الشروق", times.sunrise), PrayerRow("الظهر", times.dhuhr),
+            PrayerRow("العصر", times.asr), PrayerRow("المغرب", times.maghrib), PrayerRow("العشاء", times.isha))
     }
-    val qiblaBearing = remember(city) { calculateQiblaBearing(city.lat, city.lon) }
+    val nextPrayer = prayerRows.firstOrNull { it.time.time > now } ?: run {
+        val tomorrow = java.util.Calendar.getInstance().apply { timeInMillis = now; add(java.util.Calendar.DAY_OF_YEAR, 1) }
+        val t = PrayerTimes(Coordinates(city.lat, city.lon),
+            DateComponents(tomorrow.get(java.util.Calendar.YEAR), tomorrow.get(java.util.Calendar.MONTH) + 1, tomorrow.get(java.util.Calendar.DAY_OF_MONTH)),
+            CalculationMethod.EGYPTIAN.parameters)
+        PrayerRow("الفجر", t.fajr)
+    }
+    val remaining = (nextPrayer.time.time - now).coerceAtLeast(0L)
+    val countdown = String.format(Locale("ar"), "%02d:%02d:%02d", remaining / 3600000, (remaining / 60000) % 60, (remaining / 1000) % 60)
+    val qibla = remember(city) { calculateQiblaBearing(city.lat, city.lon) }
+    val relativeDirection = (qibla - azimuth + 360f) % 360f
+    val sounds = remember { loadNotificationSounds(context) }
+    val soundTitle = sounds.firstOrNull { it.uri == selectedSound }?.title ?: "صوت إشعار الهاتف الافتراضي"
+    val mint = Color(0xFFB9E4CE)
+    val gold = Color(0xFFE4C58A)
+    val surface = Color(0xFF102A26)
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFFB7D7C2),
-        background = androidx.compose.ui.graphics.Color(0xFF101A17),
-        surface = androidx.compose.ui.graphics.Color(0xFF192722)
-    )) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("أذان عمرو", style = MaterialTheme.typography.headlineLarge)
-                Text("مواقيت الصلاة", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(18.dp))
-                Text("اختر المدينة", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    cities.forEach { item ->
-                        FilterChip(
-                            selected = city == item,
-                            onClick = {
+    MaterialTheme(colorScheme = darkColorScheme(primary = mint, secondary = gold, background = Color(0xFF081B19), surface = surface, onSurface = Color(0xFFF2F5F0))) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF081B19)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("السَّلَامُ عَلَيْكُمْ", color = mint, style = MaterialTheme.typography.labelLarge)
+                        Text("أذان عمرو", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                        Text(SimpleDateFormat("EEEE، d MMMM yyyy", Locale("ar", "EG")).format(Date(now)), color = Color.LightGray)
+                    }
+                    Box(Modifier.size(54.dp).clip(CircleShape).background(Color(0xFF1C3B34)), contentAlignment = Alignment.Center) {
+                        Text("☪", color = gold, fontSize = 30.sp)
+                    }
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B4036)), shape = RoundedCornerShape(26.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("الصلاة القادمة", color = mint)
+                        Text(nextPrayer.name, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text(SimpleDateFormat("hh:mm a", Locale("ar", "EG")).format(nextPrayer.time), color = gold, fontSize = 20.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("متبقي على الصلاة", color = Color.LightGray)
+                        Text(countdown, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = mint)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("مواقيت الصلاة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        cities.forEach { item ->
+                            FilterChip(selected = city == item, onClick = {
                                 city = item
                                 prefs.edit().putString("city", item.name).apply()
                                 if (alarmsEnabled) AlarmScheduler.scheduleNextDays(context)
-                            },
-                            label = { Text(item.name) }
-                        )
+                            }, label = { Text(item.name) })
+                        }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    SimpleDateFormat("EEEE، d MMMM yyyy", Locale("ar", "EG")).format(Date()),
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Spacer(Modifier.height(14.dp))
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(prayerRows) { (name, time) ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(name, style = MaterialTheme.typography.titleLarge)
-                                Text(time, style = MaterialTheme.typography.titleLarge)
+                Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        prayerRows.forEachIndexed { index, prayer ->
+                            val isNext = prayer.name == nextPrayer.name
+                            Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(listOf("🌙", "🌅", "☀️", "🌤️", "🌇", "🌌")[index], fontSize = 21.sp)
+                                    Text(prayer.name, fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium, color = if (isNext) mint else Color.White)
+                                }
+                                Text(SimpleDateFormat("hh:mm a", Locale("ar", "EG")).format(prayer.time), color = if (isNext) gold else Color.White, fontWeight = FontWeight.SemiBold)
                             }
+                            if (index != prayerRows.lastIndex) HorizontalDivider(color = Color(0xFF29443D))
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("اتجاه القبلة", style = MaterialTheme.typography.titleLarge)
-                        Text("اتجاه مكة من " + city.name + ": " + qiblaBearing.toInt() + "° من الشمال")
-                        Text("وجّه هاتفك نحو هذا الاتجاه باستخدام البوصلة.")
+                Text("بوصلة القبلة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("وجّه أعلى الهاتف نحو السهم", color = Color.LightGray)
+                        Spacer(Modifier.height(12.dp))
+                        CompassDial(relativeDirection, mint, gold, Modifier.size(230.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("اتجاه القبلة " + qibla.toInt() + "° من الشمال", color = gold, fontWeight = FontWeight.Bold)
+                        Text(if (sensorAvailable) "البوصلة تتحرك مع اتجاه هاتفك" else "هذا الهاتف لا يدعم حساس اتجاه البوصلة", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("تنبيهات الصلاة", style = MaterialTheme.typography.titleMedium)
-                            Text("إشعار عند دخول وقت الصلوات الخمس", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(
-                            checked = alarmsEnabled,
-                            onCheckedChange = { enabled ->
+                Text("إعدادات الأذان", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Card(colors = CardDefaults.cardColors(containerColor = surface), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text("تنبيهات الصلاة", fontWeight = FontWeight.Bold)
+                                Text("إشعار عند دخول وقت الصلاة", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(checked = alarmsEnabled, onCheckedChange = { enabled ->
                                 alarmsEnabled = enabled
                                 prefs.edit().putBoolean("alarms_enabled", enabled).apply()
-                                if (enabled) {
-                                    if (Build.VERSION.SDK_INT >= 33 &&
-                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        AlarmScheduler.scheduleNextDays(context)
-                                    }
-                                } else {
-                                    AlarmScheduler.cancelAll(context)
-                                }
+                                if (enabled) AlarmScheduler.scheduleNextDays(context) else AlarmScheduler.cancelAll(context)
+                            })
+                        }
+                        HorizontalDivider(color = Color(0xFF29443D))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("صوت التنبيه", fontWeight = FontWeight.Bold)
+                                Text(soundTitle, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
-                        )
+                            TextButton(onClick = { showSoundPicker = true }) { Text("اختيار الصوت") }
+                        }
                     }
                 }
+                Text("طريقة الحساب: الهيئة المصرية العامة للمساحة • اختر الجيزة أو القاهرة", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "الحساب بالطريقة المصرية. قد تختلف المواقيت دقائق بسيطة عن بعض المساجد المحلية.",
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
         }
     }
+    if (showSoundPicker) {
+        AlertDialog(onDismissRequest = { showSoundPicker = false }, title = { Text("اختار صوت التنبيه") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    sounds.forEach { sound ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                            selectedSound = sound.uri
+                            prefs.edit().putString("adhan_sound_uri", sound.uri).apply()
+                            previewSound(context, sound.uri)
+                            showSoundPicker = false
+                        }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (sound.uri == selectedSound) "🔘" else "◯")
+                            Spacer(Modifier.width(10.dp))
+                            Text(sound.title)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSoundPicker = false }) { Text("إغلاق") } })
+    }
 }
 
+@Composable
+private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifier: Modifier = Modifier) {
+    val animated by animateFloatAsState(targetValue = relativeBearing, label = "qibla-needle")
+    Canvas(modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension * 0.43f
+        drawCircle(Color(0xFF173A32), radius = radius * 1.18f, center = center)
+        drawCircle(mint.copy(alpha = 0.8f), radius = radius, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
+        for (i in 0 until 60) {
+            val angle = i * 6f * PI.toFloat() / 180f
+            val outer = radius * 0.94f
+            val inner = if (i % 5 == 0) radius * 0.80f else radius * 0.88f
+            val start = Offset(center.x + kotlin.math.sin(angle) * inner, center.y - kotlin.math.cos(angle) * inner)
+            val end = Offset(center.x + kotlin.math.sin(angle) * outer, center.y - kotlin.math.cos(angle) * outer)
+            drawLine(if (i % 5 == 0) gold else mint.copy(alpha = 0.5f), start, end, strokeWidth = if (i % 5 == 0) 2.dp.toPx() else 1.dp.toPx())
+        }
+        rotate(animated, center) {
+            val tip = Offset(center.x, center.y - radius * 0.78f)
+            val left = Offset(center.x - radius * 0.15f, center.y + radius * 0.18f)
+            val right = Offset(center.x + radius * 0.15f, center.y + radius * 0.18f)
+            val path = androidx.compose.ui.graphics.Path().apply { moveTo(tip.x, tip.y); lineTo(left.x, left.y); lineTo(center.x, center.y); lineTo(right.x, right.y); close() }
+            drawPath(path, gold)
+            drawCircle(mint, radius = radius * 0.09f, center = center)
+            drawCircle(Color.White, radius = radius * 0.035f, center = center)
+        }
+        drawContext.transform.rotate(0f, center)
+    }
+}
+
+private fun loadNotificationSounds(context: Context): List<AdhanSound> {
+    val result = mutableListOf(AdhanSound("صوت إشعار الهاتف الافتراضي", android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()))
+    val manager = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_NOTIFICATION) }
+    val cursor = manager.cursor
+    while (cursor.moveToNext()) {
+        val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+        val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
+        if (result.none { it.uri == uri }) result.add(AdhanSound(title, uri))
+    }
+    return result
+}
+private var previewRingtone: Ringtone? = null
+private fun previewSound(context: Context, uri: String) {
+    try {
+        previewRingtone?.stop()
+        previewRingtone = RingtoneManager.getRingtone(context, android.net.Uri.parse(uri))
+        previewRingtone?.play()
+    } catch (_: Exception) { }
+}
 private fun calculateQiblaBearing(latitude: Double, longitude: Double): Double {
     val kaabaLat = 21.4225 * PI / 180.0
     val kaabaLon = 39.8262 * PI / 180.0
