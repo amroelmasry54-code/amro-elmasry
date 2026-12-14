@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class AdhanPlaybackService : Service() {
@@ -44,6 +45,7 @@ class AdhanPlaybackService : Service() {
                 try {
                     player?.release()
                     player = MediaPlayer().apply {
+                        setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                         setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                         setDataSource(audio.absolutePath)
                         setOnCompletionListener { stopSelf() }
