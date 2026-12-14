@@ -105,6 +105,8 @@ private fun AdhanApp() {
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AdhanAudioStore.downloadAll(context) }
+    }
+    LaunchedEffect(Unit) {
         while (true) {
             now = System.currentTimeMillis()
             kotlinx.coroutines.delay(1000)
