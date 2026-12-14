@@ -65,6 +65,11 @@ class MainActivity : ComponentActivity() {
         setContent { AdhanApp() }
     }
 
+    override fun onStop() {
+        AdhanAudioStore.stopPreview()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         val prefs = getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
@@ -302,7 +307,7 @@ private fun AdhanApp() {
         }
     }
     if (showSoundPicker) {
-        AlertDialog(onDismissRequest = { showSoundPicker = false }, title = { Text("اختار صوت الأذان") },
+        AlertDialog(onDismissRequest = { AdhanAudioStore.stopPreview(); showSoundPicker = false }, title = { Text("اختار صوت الأذان") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     sounds.forEach { sound ->
@@ -318,7 +323,7 @@ private fun AdhanApp() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSoundPicker = false }) { Text("إغلاق") } })
+            confirmButton = { TextButton(onClick = { AdhanAudioStore.stopPreview(); showSoundPicker = false }) { Text("إغلاق") } })
     }
 }
 
