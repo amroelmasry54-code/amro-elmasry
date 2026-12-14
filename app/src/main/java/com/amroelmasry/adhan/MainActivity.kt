@@ -360,9 +360,14 @@ private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifi
             drawPath(arrow, gold)
         }
 
-        // Keep the Kaaba icon upright and fixed inside the compass circle.
-        // The rotating arrow alone indicates the live Qibla direction.
-        val kaabaCenter = Offset(center.x, center.y + radius * 0.52f)
+        // Keep the Kaaba upright while positioning it on the live Qibla bearing.
+        // Its position follows the direction; the icon itself never rotates.
+        val qiblaAngle = animated * PI.toFloat() / 180f
+        val kaabaDistance = radius * 0.72f
+        val kaabaCenter = Offset(
+            center.x + sin(qiblaAngle) * kaabaDistance,
+            center.y - cos(qiblaAngle) * kaabaDistance
+        )
         val halfW = radius * 0.16f
         val halfH = radius * 0.13f
         val top = Offset(kaabaCenter.x, kaabaCenter.y - halfH)
