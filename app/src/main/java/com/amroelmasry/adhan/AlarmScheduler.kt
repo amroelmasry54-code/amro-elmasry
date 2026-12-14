@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.batoulapps.adhan.CalculationMethod
 import com.batoulapps.adhan.Coordinates
-import com.batoulapps.adhan.DateComponents
+import com.batoulapps.adhan.data.DateComponents
 import com.batoulapps.adhan.PrayerTimes
 import java.util.Calendar
 import java.util.Date
