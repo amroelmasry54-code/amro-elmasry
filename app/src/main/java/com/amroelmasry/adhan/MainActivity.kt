@@ -9,8 +9,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.Ringtone
-import android.media.RingtoneManager
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Build
 import android.provider.Settings
@@ -83,7 +82,7 @@ private fun AdhanApp() {
     var city by remember { mutableStateOf(cities.firstOrNull { it.name == prefs.getString("city", "الجيزة") } ?: cities[0]) }
     var alarmsEnabled by remember { mutableStateOf(prefs.getBoolean("alarms_enabled", false)) }
     var showSoundPicker by remember { mutableStateOf(false) }
-    var selectedSound by remember { mutableStateOf(prefs.getString("adhan_sound_uri", android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()) ?: android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()) }
+    var selectedSound by remember { mutableStateOf(prefs.getString("adhan_sound_uri", "adhan_1") ?: "adhan_1") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var azimuth by remember { mutableFloatStateOf(0f) }
     var sensorAvailable by remember { mutableStateOf(false) }
@@ -105,6 +104,7 @@ private fun AdhanApp() {
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AdhanAudioStore.downloadAll(context) }
         while (true) {
             now = System.currentTimeMillis()
             kotlinx.coroutines.delay(1000)
@@ -161,8 +161,8 @@ private fun AdhanApp() {
     val countdown = String.format(Locale("ar"), "%02d:%02d:%02d", remaining / 3600000, (remaining / 60000) % 60, (remaining / 1000) % 60)
     val qibla = remember(city) { calculateQiblaBearing(city.lat, city.lon) }
     val relativeDirection = ((qibla.toFloat() - azimuth) % 360f + 360f) % 360f
-    val sounds = remember { loadNotificationSounds(context) }
-    val soundTitle = sounds.firstOrNull { it.uri == selectedSound }?.title ?: "صوت إشعار الهاتف الافتراضي"
+    val sounds = remember { AdhanAudioStore.options.map { AdhanSound(it.title, it.id) } }
+    val soundTitle = sounds.firstOrNull { it.uri == selectedSound }?.title ?: "أذان افتراضي"
     val mint = Color(0xFFB9E4CE)
     val gold = Color(0xFFE4C58A)
     val surface = Color(0xFF102A26)
@@ -237,7 +237,7 @@ private fun AdhanApp() {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("تنبيهات الصلاة", fontWeight = FontWeight.Bold)
-                                Text("إشعار عند دخول وقت الصلاة", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                Text("تشغيل الأذان الكامل عند دخول وقت الصلاة", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                             Switch(checked = alarmsEnabled, onCheckedChange = { enabled ->
                                 if (!enabled) {
@@ -272,7 +272,7 @@ private fun AdhanApp() {
                         HorizontalDivider(color = Color(0xFF29443D))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("صوت التنبيه", fontWeight = FontWeight.Bold)
+                                Text("صوت الأذان", fontWeight = FontWeight.Bold)
                                 Text(soundTitle, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { showSoundPicker = true }) { Text("اختيار الصوت") }
@@ -285,19 +285,18 @@ private fun AdhanApp() {
         }
     }
     if (showSoundPicker) {
-        AlertDialog(onDismissRequest = { showSoundPicker = false }, title = { Text("اختار صوت التنبيه") },
+        AlertDialog(onDismissRequest = { showSoundPicker = false }, title = { Text("اختار صوت الأذان") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     sounds.forEach { sound ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
                             selectedSound = sound.uri
                             prefs.edit().putString("adhan_sound_uri", sound.uri).apply()
-                            previewSound(context, sound.uri)
-                            showSoundPicker = false
                         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (sound.uri == selectedSound) "🔘" else "◯")
                             Spacer(Modifier.width(10.dp))
-                            Text(sound.title)
+                            Text(sound.title, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { previewSound(context, sound.uri) }) { Text("استماع") }
                         }
                     }
                 }
@@ -340,29 +339,7 @@ private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifi
     }
 }
 
-private fun loadNotificationSounds(context: Context): List<AdhanSound> {
-    val result = mutableListOf(AdhanSound("صوت إشعار الهاتف الافتراضي", android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()))
-    val manager = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_NOTIFICATION) }
-    val cursor = manager.cursor
-    try {
-        while (cursor.moveToNext()) {
-            val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
-            val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
-            if (result.none { it.uri == uri }) result.add(AdhanSound(title, uri))
-        }
-    } finally {
-        cursor.close()
-    }
-    return result
-}
-private var previewRingtone: Ringtone? = null
-private fun previewSound(context: Context, uri: String) {
-    try {
-        previewRingtone?.stop()
-        previewRingtone = RingtoneManager.getRingtone(context, android.net.Uri.parse(uri))
-        previewRingtone?.play()
-    } catch (_: Exception) { }
-}
+private fun previewSound(context: Context, id: String) { AdhanAudioStore.preview(context, id) }
 private fun calculateQiblaBearing(latitude: Double, longitude: Double): Double {
     val kaabaLat = 21.4225 * PI / 180.0
     val kaabaLon = 39.8262 * PI / 180.0
