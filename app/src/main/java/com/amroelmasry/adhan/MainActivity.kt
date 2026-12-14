@@ -360,22 +360,22 @@ private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifi
             val halfW = radius * 0.16f
             val halfH = radius * 0.13f
             val top = Offset(kaabaCenter.x, kaabaCenter.y - halfH)
-            val left = Offset(kaabaCenter.x - halfW, kaabaCenter.y - halfH * 0.45f)
-            val right = Offset(kaabaCenter.x + halfW, kaabaCenter.y - halfH * 0.45f)
+            val kLeft = Offset(kaabaCenter.x - halfW, kaabaCenter.y - halfH * 0.45f)
+            val kRight = Offset(kaabaCenter.x + halfW, kaabaCenter.y - halfH * 0.45f)
             val bottomLeft = Offset(kaabaCenter.x - halfW, kaabaCenter.y + halfH)
             val bottomRight = Offset(kaabaCenter.x + halfW, kaabaCenter.y + halfH)
             val front = androidx.compose.ui.graphics.Path().apply {
-                moveTo(left.x, left.y); lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f)
+                moveTo(kLeft.x, kLeft.y); lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f)
                 lineTo(kaabaCenter.x, bottomRight.y); lineTo(bottomLeft.x, bottomLeft.y); close()
             }
             val side = androidx.compose.ui.graphics.Path().apply {
                 moveTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f)
-                lineTo(right.x, right.y); lineTo(bottomRight.x, bottomRight.y)
+                lineTo(kRight.x, kRight.y); lineTo(bottomRight.x, bottomRight.y)
                 lineTo(kaabaCenter.x, bottomRight.y); close()
             }
             val topFace = androidx.compose.ui.graphics.Path().apply {
-                moveTo(top.x, top.y); lineTo(right.x, right.y)
-                lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f); lineTo(left.x, left.y); close()
+                moveTo(top.x, top.y); lineTo(kRight.x, kRight.y)
+                lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f); lineTo(kLeft.x, kLeft.y); close()
             }
             drawPath(front, Color(0xFF090D0C))
             drawPath(side, Color(0xFF242A27))
