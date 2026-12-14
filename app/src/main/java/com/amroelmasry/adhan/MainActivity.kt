@@ -354,6 +354,36 @@ private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifi
             val right = Offset(center.x + radius * 0.15f, center.y + radius * 0.18f)
             val path = androidx.compose.ui.graphics.Path().apply { moveTo(tip.x, tip.y); lineTo(left.x, left.y); lineTo(center.x, center.y); lineTo(right.x, right.y); close() }
             drawPath(path, gold)
+
+            // Kaaba marker at the arrow tip: it rotates with the calculated Qibla bearing.
+            val kaabaCenter = Offset(center.x, center.y - radius * 0.69f)
+            val halfW = radius * 0.16f
+            val halfH = radius * 0.13f
+            val top = Offset(kaabaCenter.x, kaabaCenter.y - halfH)
+            val left = Offset(kaabaCenter.x - halfW, kaabaCenter.y - halfH * 0.45f)
+            val right = Offset(kaabaCenter.x + halfW, kaabaCenter.y - halfH * 0.45f)
+            val bottomLeft = Offset(kaabaCenter.x - halfW, kaabaCenter.y + halfH)
+            val bottomRight = Offset(kaabaCenter.x + halfW, kaabaCenter.y + halfH)
+            val front = androidx.compose.ui.graphics.Path().apply {
+                moveTo(left.x, left.y); lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f)
+                lineTo(kaabaCenter.x, bottomRight.y); lineTo(bottomLeft.x, bottomLeft.y); close()
+            }
+            val side = androidx.compose.ui.graphics.Path().apply {
+                moveTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f)
+                lineTo(right.x, right.y); lineTo(bottomRight.x, bottomRight.y)
+                lineTo(kaabaCenter.x, bottomRight.y); close()
+            }
+            val topFace = androidx.compose.ui.graphics.Path().apply {
+                moveTo(top.x, top.y); lineTo(right.x, right.y)
+                lineTo(kaabaCenter.x, kaabaCenter.y + halfH * 0.35f); lineTo(left.x, left.y); close()
+            }
+            drawPath(front, Color(0xFF090D0C))
+            drawPath(side, Color(0xFF242A27))
+            drawPath(topFace, Color(0xFF343B36))
+            drawLine(gold, Offset(kaabaCenter.x - halfW * 0.92f, kaabaCenter.y),
+                Offset(kaabaCenter.x + halfW * 0.92f, kaabaCenter.y + halfH * 0.22f), strokeWidth = 2.dp.toPx())
+            drawLine(gold.copy(alpha = 0.9f), Offset(kaabaCenter.x - halfW * 0.92f, kaabaCenter.y + halfH * 0.16f),
+                Offset(kaabaCenter.x + halfW * 0.92f, kaabaCenter.y + halfH * 0.38f), strokeWidth = 1.dp.toPx())
             drawCircle(mint, radius = radius * 0.09f, center = center)
             drawCircle(Color.White, radius = radius * 0.035f, center = center)
         }
