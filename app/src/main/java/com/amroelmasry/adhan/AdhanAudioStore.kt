@@ -12,14 +12,15 @@ data class AdhanAudioOption(val id: String, val title: String, val url: String)
 
 object AdhanAudioStore {
     val options = listOf(
-        AdhanAudioOption("adhan_1", "أذان 1 – تسجيل قصير", "https://upload.wikimedia.org/wikipedia/commons/e/e7/Adhan.ogg"),
-        AdhanAudioOption("adhan_2", "أذان 2 – تسجيل أطول", "https://upload.wikimedia.org/wikipedia/commons/a/a9/Muslim_calling_to_prayer.ogg")
+        AdhanAudioOption("adhan_1", "أذان 1 – تسجيل كامل (2:35)", "https://commons.wikimedia.org/wiki/Special:Redirect/file/Beautiful_adhan.ogg"),
+        AdhanAudioOption("adhan_2", "أذان 2 – تسجيل كامل (1:42)", "https://commons.wikimedia.org/wiki/Special:Redirect/file/Muslim_calling_to_prayer.ogg")
     )
     private var previewPlayer: MediaPlayer? = null
 
     fun file(context: Context, id: String): File = File(context.filesDir, "$id.ogg")
     fun isReady(context: Context): Boolean = options.all { file(context, it.id).exists() && file(context, it.id).length() > 1000 }
 
+    @Synchronized
     fun downloadAll(context: Context) {
         options.forEach { option ->
             val target = file(context, option.id)
