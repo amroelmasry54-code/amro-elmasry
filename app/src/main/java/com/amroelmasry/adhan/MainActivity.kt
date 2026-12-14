@@ -82,6 +82,9 @@ private fun AdhanApp() {
     var city by remember { mutableStateOf(cities.firstOrNull { it.name == prefs.getString("city", "الجيزة") } ?: cities[0]) }
     var alarmsEnabled by remember { mutableStateOf(prefs.getBoolean("alarms_enabled", false)) }
     var showSoundPicker by remember { mutableStateOf(false) }
+    var audioRetry by remember { mutableIntStateOf(0) }
+    var audioReady by remember { mutableStateOf(false) }
+    var audioStatus by remember { mutableStateOf("جاري تجهيز أصوات الأذان...") }
     var selectedSound by remember { mutableStateOf(prefs.getString("adhan_sound_uri", "adhan_1") ?: "adhan_1") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var azimuth by remember { mutableFloatStateOf(0f) }
@@ -103,8 +106,14 @@ private fun AdhanApp() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AdhanAudioStore.downloadAll(context) }
+    LaunchedEffect(audioRetry) {
+        audioStatus = "جاري تحميل أصوات الأذان..."
+        audioReady = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AdhanAudioStore.downloadAll(context)
+            AdhanAudioStore.isReady(context)
+        }
+        audioStatus = if (audioReady) "تم تجهيز الصوتين، ويمكن تشغيلهما بدون إنترنت."
+            else "تعذر تحميل الصوتين بالكامل. تأكد من الإنترنت ثم أعد المحاولة."
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -278,6 +287,12 @@ private fun AdhanApp() {
                                 Text(soundTitle, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { showSoundPicker = true }) { Text("اختيار الصوت") }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(audioStatus, modifier = Modifier.weight(1f), color = if (audioReady) mint else gold, style = MaterialTheme.typography.bodySmall)
+                            if (!audioReady) {
+                                TextButton(onClick = { audioRetry++ }) { Text("إعادة المحاولة") }
+                            }
                         }
                     }
                 }
