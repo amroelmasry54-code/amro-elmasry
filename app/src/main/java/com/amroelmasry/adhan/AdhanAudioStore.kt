@@ -60,6 +60,15 @@ object AdhanAudioStore {
         }
     }
 
+    @Synchronized
+    fun stopPreview() {
+        previewPlayer?.let { player ->
+            try { if (player.isPlaying) player.stop() } catch (_: Exception) { }
+            try { player.release() } catch (_: Exception) { }
+        }
+        previewPlayer = null
+    }
+
     fun preview(context: Context, id: String) {
         val audio = file(context, id)
         if (!audio.exists()) {
@@ -68,7 +77,7 @@ object AdhanAudioStore {
             return
         }
         try {
-            previewPlayer?.release()
+            stopPreview()
             previewPlayer = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 setDataSource(audio.absolutePath)
