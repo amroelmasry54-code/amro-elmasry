@@ -23,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.foundation.background
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -111,7 +113,7 @@ private fun AdhanApp() {
     val remaining = (nextPrayer.time.time - now).coerceAtLeast(0L)
     val countdown = String.format(Locale("ar"), "%02d:%02d:%02d", remaining / 3600000, (remaining / 60000) % 60, (remaining / 1000) % 60)
     val qibla = remember(city) { calculateQiblaBearing(city.lat, city.lon) }
-    val relativeDirection = (qibla - azimuth + 360f) % 360f
+    val relativeDirection = (qibla.toFloat() - azimuth + 360f) % 360f
     val sounds = remember { loadNotificationSounds(context) }
     val soundTitle = sounds.firstOrNull { it.uri == selectedSound }?.title ?: "صوت إشعار الهاتف الافتراضي"
     val mint = Color(0xFFB9E4CE)
