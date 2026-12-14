@@ -112,8 +112,8 @@ private fun AdhanApp() {
             AdhanAudioStore.downloadAll(context)
             AdhanAudioStore.isReady(context)
         }
-        audioStatus = if (audioReady) "تم تجهيز الصوتين، ويمكن تشغيلهما بدون إنترنت."
-            else "تعذر تحميل الصوتين بالكامل. تأكد من الإنترنت ثم أعد المحاولة."
+        audioStatus = if (audioReady) "تم تجهيز الأصوات الأربعة، ويمكن تشغيلها بدون إنترنت."
+            else "تعذر تحميل بعض الأصوات. تأكد من الإنترنت ثم أعد المحاولة."
     }
     LaunchedEffect(Unit) {
         while (true) {
