@@ -1,6 +1,10 @@
 package com.amroelmasry.adhan
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -8,8 +12,15 @@ import android.hardware.SensorManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Bundle
+import android.os.Build
+import android.provider.Settings
+import android.net.Uri
+import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -54,6 +65,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { AdhanApp() }
     }
+
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences("adhan_settings", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("alarms_enabled", false)) {
+            AlarmScheduler.cancelAll(this)
+            AlarmScheduler.scheduleNextDays(this)
+        }
+    }
 }
 
 @Composable
@@ -67,6 +87,22 @@ private fun AdhanApp() {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var azimuth by remember { mutableFloatStateOf(0f) }
     var sensorAvailable by remember { mutableStateOf(false) }
+    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            alarmsEnabled = true
+            prefs.edit().putBoolean("alarms_enabled", true).apply()
+            AlarmScheduler.cancelAll(context)
+            AlarmScheduler.scheduleNextDays(context)
+            permissionMessage = null
+        } else {
+            alarmsEnabled = false
+            prefs.edit().putBoolean("alarms_enabled", false).apply()
+            permissionMessage = "لازم تسمح بإشعارات التطبيق علشان توصلك تنبيهات الصلاة."
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -84,7 +120,18 @@ private fun AdhanApp() {
             override fun onSensorChanged(event: SensorEvent) {
                 if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
                     SensorManager.getRotationMatrixFromVector(matrix, event.values)
-                    SensorManager.getOrientation(matrix, orientation)
+                    val rotation = (context as? Activity)?.windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+                    val axisX: Int
+                    val axisY: Int
+                    when (rotation) {
+                        Surface.ROTATION_90 -> { axisX = SensorManager.AXIS_Y; axisY = SensorManager.AXIS_MINUS_X }
+                        Surface.ROTATION_180 -> { axisX = SensorManager.AXIS_MINUS_X; axisY = SensorManager.AXIS_MINUS_Y }
+                        Surface.ROTATION_270 -> { axisX = SensorManager.AXIS_MINUS_Y; axisY = SensorManager.AXIS_X }
+                        else -> { axisX = SensorManager.AXIS_X; axisY = SensorManager.AXIS_Y }
+                    }
+                    val remapped = FloatArray(9)
+                    SensorManager.remapCoordinateSystem(matrix, axisX, axisY, remapped)
+                    SensorManager.getOrientation(remapped, orientation)
                     azimuth = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
                 }
             }
@@ -103,7 +150,7 @@ private fun AdhanApp() {
         listOf(PrayerRow("الفجر", times.fajr), PrayerRow("الشروق", times.sunrise), PrayerRow("الظهر", times.dhuhr),
             PrayerRow("العصر", times.asr), PrayerRow("المغرب", times.maghrib), PrayerRow("العشاء", times.isha))
     }
-    val nextPrayer = prayerRows.firstOrNull { it.time.time > now } ?: run {
+    val nextPrayer = prayerRows.firstOrNull { it.name != "الشروق" && it.time.time > now } ?: run {
         val tomorrow = java.util.Calendar.getInstance().apply { timeInMillis = now; add(java.util.Calendar.DAY_OF_YEAR, 1) }
         val t = PrayerTimes(Coordinates(city.lat, city.lon),
             DateComponents(tomorrow.get(java.util.Calendar.YEAR), tomorrow.get(java.util.Calendar.MONTH) + 1, tomorrow.get(java.util.Calendar.DAY_OF_MONTH)),
@@ -113,7 +160,7 @@ private fun AdhanApp() {
     val remaining = (nextPrayer.time.time - now).coerceAtLeast(0L)
     val countdown = String.format(Locale("ar"), "%02d:%02d:%02d", remaining / 3600000, (remaining / 60000) % 60, (remaining / 1000) % 60)
     val qibla = remember(city) { calculateQiblaBearing(city.lat, city.lon) }
-    val relativeDirection = (qibla.toFloat() - azimuth + 360f) % 360f
+    val relativeDirection = ((qibla.toFloat() - azimuth) % 360f + 360f) % 360f
     val sounds = remember { loadNotificationSounds(context) }
     val soundTitle = sounds.firstOrNull { it.uri == selectedSound }?.title ?: "صوت إشعار الهاتف الافتراضي"
     val mint = Color(0xFFB9E4CE)
@@ -150,7 +197,10 @@ private fun AdhanApp() {
                             FilterChip(selected = city == item, onClick = {
                                 city = item
                                 prefs.edit().putString("city", item.name).apply()
-                                if (alarmsEnabled) AlarmScheduler.scheduleNextDays(context)
+                                if (alarmsEnabled) {
+                                    AlarmScheduler.cancelAll(context)
+                                    AlarmScheduler.scheduleNextDays(context)
+                                }
                             }, label = { Text(item.name) })
                         }
                     }
@@ -190,10 +240,34 @@ private fun AdhanApp() {
                                 Text("إشعار عند دخول وقت الصلاة", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                             Switch(checked = alarmsEnabled, onCheckedChange = { enabled ->
-                                alarmsEnabled = enabled
-                                prefs.edit().putBoolean("alarms_enabled", enabled).apply()
-                                if (enabled) AlarmScheduler.scheduleNextDays(context) else AlarmScheduler.cancelAll(context)
+                                if (!enabled) {
+                                    alarmsEnabled = false
+                                    prefs.edit().putBoolean("alarms_enabled", false).apply()
+                                    AlarmScheduler.cancelAll(context)
+                                    permissionMessage = null
+                                } else if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    alarmsEnabled = true
+                                    prefs.edit().putBoolean("alarms_enabled", true).apply()
+                                    AlarmScheduler.cancelAll(context)
+                                    AlarmScheduler.scheduleNextDays(context)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                                        if (!alarmManager.canScheduleExactAlarms()) {
+                                            permissionMessage = "التنبيهات هتشتغل بشكل تقريبي. فعّل السماح بالمنبهات الدقيقة لتحسين الالتزام بالمواعيد."
+                                            try {
+                                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                    Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            } catch (_: Exception) { }
+                                        } else permissionMessage = null
+                                    }
+                                }
                             })
+                        }
+                        permissionMessage?.let {
+                            Text(it, color = gold, style = MaterialTheme.typography.bodySmall)
                         }
                         HorizontalDivider(color = Color(0xFF29443D))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +308,12 @@ private fun AdhanApp() {
 
 @Composable
 private fun CompassDial(relativeBearing: Float, mint: Color, gold: Color, modifier: Modifier = Modifier) {
-    val animated by animateFloatAsState(targetValue = relativeBearing, label = "qibla-needle")
+    var shortestBearing by remember { mutableFloatStateOf(relativeBearing) }
+    LaunchedEffect(relativeBearing) {
+        val delta = ((relativeBearing - shortestBearing + 540f) % 360f) - 180f
+        shortestBearing += delta
+    }
+    val animated by animateFloatAsState(targetValue = shortestBearing, label = "qibla-needle")
     Canvas(modifier) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = size.minDimension * 0.43f
@@ -265,10 +344,14 @@ private fun loadNotificationSounds(context: Context): List<AdhanSound> {
     val result = mutableListOf(AdhanSound("صوت إشعار الهاتف الافتراضي", android.provider.Settings.System.DEFAULT_NOTIFICATION_URI.toString()))
     val manager = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_NOTIFICATION) }
     val cursor = manager.cursor
-    while (cursor.moveToNext()) {
-        val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
-        val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
-        if (result.none { it.uri == uri }) result.add(AdhanSound(title, uri))
+    try {
+        while (cursor.moveToNext()) {
+            val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+            val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
+            if (result.none { it.uri == uri }) result.add(AdhanSound(title, uri))
+        }
+    } finally {
+        cursor.close()
     }
     return result
 }
